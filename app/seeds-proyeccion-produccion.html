@@ -310,6 +310,17 @@ const SHARED_SALES_CREDIT={
 const SHARED_NRR_CREDIT={
   'YPF':['Jose María Imaz (Mono)'],
 };
+// Ventas que en la plataforma quedaron cargadas duplicadas (misma posición, dos búsquedas/ofertas por
+// error) — no deben contar dos veces como "venta nueva" (TCV). El revenue real no se toca (si ambos
+// contratos facturan, es plata real, independientemente del error de carga). Clave = cliente + persona
+// (nombre normalizado, sin importar el orden "Apellido Nombre" vs "Nombre Apellido" que usa el sync).
+// Pedido de Mono (30/11): El Club de la Milanesa, Diseñador Gráfico — quedó Rosario Gullon (vendida en
+// octubre) duplicada con Delfina Caruso (vendida en noviembre); solo cuenta la de noviembre.
+function normName(s){return (s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().trim().split(/\s+/).filter(Boolean).sort().join(' ');}
+const DUPLICATE_SALE_EXCLUDE=new Set([
+  'el club de la milanesa|'+normName('Rosario Gullon'),
+]);
+function isDuplicateSale(c){return DUPLICATE_SALE_EXCLUDE.has(c.client.toLowerCase()+'|'+normName(c.person));}
 // Dupla por cuenta (viene de la plataforma en el revenue sincronizado): el vendedor proyecta ventas nuevas y
 // el CS extensiones y bajas; sin CS, el vendedor proyecta todo. Sin dupla (CSV de Power BI) se usa OWNERS.
 let DUPLA={};
@@ -519,8 +530,9 @@ function realSales(list,q){
   // por ambas partes), no por cuándo arranca a facturar. Una oferta firmada en septiembre que arranca a
   // facturar en octubre cuenta como venta de Q3, no de Q4 — aunque el billing real caiga en Q4.
   // un reemplazo (c.reemplazo) no es venta nueva: sigue facturando igual, solo cambió quién ocupa el
-  // puesto — sí entra en existQ/logoQ de abajo (es revenue real), pero no acá.
-  list.filter(c=>q.idx.includes(saleMonthIdx(c))&&!c.reemplazo).forEach(c=>{
+  // puesto — sí entra en existQ/logoQ de abajo (es revenue real), pero no acá. Una venta duplicada
+  // (DUPLICATE_SALE_EXCLUDE) tampoco: es la misma posición cargada dos veces por error.
+  list.filter(c=>q.idx.includes(saleMonthIdx(c))&&!c.reemplazo&&!isDuplicateSale(c)).forEach(c=>{
     const sm=saleMonthIdx(c);const tcv=tcvOf(c);
     if(isEstablishedClient(c.client,sm))existTCV+=tcv;else logoTCV+=tcv;
   });
