@@ -321,6 +321,16 @@ const DUPLICATE_SALE_EXCLUDE=new Set([
   'el club de la milanesa|'+normName('Rosario Gullon'),
 ]);
 function isDuplicateSale(c){return DUPLICATE_SALE_EXCLUDE.has(c.client.toLowerCase()+'|'+normName(c.person));}
+// Contratos cargados en la plataforma con un monto mensual que no refleja lo realmente cerrado (ej. un
+// contrato "por horas" cargado con 1 hora/mes por un tema operativo, cuando en realidad se cerró por un
+// monto fijo total) — se pisa el TCV calculado por el valor real acordado. El revenue real que factura
+// la plataforma mes a mes no se toca (tcvOf solo lo usa "ventas nuevas"/TCV, no existQ/logoQ).
+// Pedido de Mono (03/12): IRSA / Celeste Galleguillo (Business Analyst, On Demand) — cargado como 1h/mes,
+// el contrato se cerró por USD 20.900.
+const TCV_OVERRIDE=new Map([
+  ['irsa inversiones y representaciones s.a|'+normName('Celeste Galleguillo'), 20900],
+]);
+function tcvOverrideKey(c){return c.client.toLowerCase()+'|'+normName(c.person);}
 // Dupla por cuenta (viene de la plataforma en el revenue sincronizado): el vendedor proyecta ventas nuevas y
 // el CS extensiones y bajas; sin CS, el vendedor proyecta todo. Sin dupla (CSV de Power BI) se usa OWNERS.
 let DUPLA={};
@@ -525,6 +535,7 @@ function isEstablishedClient(client,atIdx){
 // meses firmado en nov-26 termina en 2028) — la serie sola lo corta. Sin
 // tcv (dato viejo, sync sin este campo todavía), cae a sumar la serie como antes.
 function tcvOf(c){
+  if(TCV_OVERRIDE.has(tcvOverrideKey(c)))return TCV_OVERRIDE.get(tcvOverrideKey(c));
   if(c.tcv!=null)return c.tcv;
   return c.series.reduce((a,v)=>a+(v>0?v:0),0);
 }
