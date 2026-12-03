@@ -2,7 +2,8 @@
 // (sep-2026, ver V2_SPEC.md):
 //  - Net revenue = grower − seeder de offers firmadas, pagos no borrados ni cancelados (misma base que
 //    el header de En Curso en PlantedSeeders). El mes es el invoiceDate.
-//  - Meses pasados con el TC de ese mes; meses futuros con el último TC. ARS → ARS-CCL.
+//  - Serie (revenue/NRR): meses pasados con el TC de ese mes; meses futuros con el último TC. ARS → ARS-CCL.
+//  - TCV: todos los meses con el TC del mes de venta, fijo — no se mueve con cada devaluación.
 //  - Moneda sin TC (ej. PYG): ese mes del contrato no se cuenta.
 //  - Quilmes se agrupa en AB InBev; Magnum queda separado. Nombres de cliente sin espacios sobrantes.
 //  - Una fila por cliente + talento + tipo, como el export de Power BI.
@@ -33,32 +34,6 @@ const amtToUsd = (amount, currency, dateExpr) => `case ${currency} when 'USD' th
     order by (to_char(mer."createdAt", 'YYYY-MM') <= to_char(${dateExpr}, 'YYYY-MM')) desc, mer."createdAt" desc
     limit 1), 0) end`;
 const toUsd = (a) => amtToUsd(`${a}.rate`, `${a}.currency`, `${a}."invoiceDate"`);
-
-const legs = (table, a, sign) => `
-  select o."plantedSeederId" as ps_id, to_char(${a}."invoiceDate", 'YYYY-MM') as m, ${sign} * ${toUsd(a)} as usd
-  from offers o join ${table} ${a} on ${a}."offerId" = o.id
-  where o."deletedAt" is null and o.status = 'A'
-    and ${a}."deletedAt" is null and ${a}.status <> 'C'`;
-
-// Parámetros: $1 = primer mes, $2 = último mes (AAAA-MM).
-export const SQL = `
-  with nr as (
-    select ps_id, m, case when bool_or(usd is null) then null else sum(usd) end as usd
-    from (${legs("grower_payments", "gp", 1)} union all ${legs("payments", "p", -1)}) x group by ps_id, m
-  )
-  select ps.id as ps_id, trim(ps."clientName") as client, ps."clientId" as client_id, ps.type as ctype, nullif(trim(ps."seederRole"), '') as role,
-    trim(regexp_replace(ps."seederLastName" || ' ' || ps."seederFirstName", '\\s+', ' ', 'g')) as person,
-    min(nullif(trim(sr.title), '')) as oportunidad,
-    json_object_agg(nr.m, round(nr.usd::numeric, 2)) filter (where nr.m between $1 and $2) as by_month,
-    -- net revenue de los meses DESPUÉS de la ventana (un Seeds Hire de 18 meses firmado en nov-26 termina
-    -- en 2028 y su serie queda cortada): se suma al TCV en buildPayload. Solo meses positivos, igual
-    -- que tcvOf con la serie; los meses sin TC no suman.
-    round(coalesce(sum(nr.usd) filter (where nr.m > $2 and nr.usd > 0), 0)::numeric, 2) as tcv_post
-  from nr join planted_seeders ps on ps.id = nr.ps_id and ps."deletedAt" is null
-  left join staffing_candidates sc on sc.id = ps."staffingCandidateId"
-  left join staffing_requests sr on sr.id = sc."staffingRequestId"
-  group by ps.id
-  having bool_or(nr.m between $1 and $2)`;
 
 // Mes en que se VENDIÓ cada planted seeder (oferta firmada por cliente y talento — no el primer mes que
 // factura): para que una oferta aceptada en septiembre pero que arranca a facturar en octubre cuente
@@ -93,6 +68,39 @@ export const SQL_VENTA = `
   left join staffing_requests sr on sr.id = sc."staffingRequestId"
   where ps."deletedAt" is null
   group by ps.id`;
+
+// usd_tcv: el mismo monto pero con el TC del mes de VENTA del planted seeder (no el del mes del pago),
+// para el TCV — una venta cerrada no se tiene que revalorizar con cada devaluación. Sin mes de venta
+// conocido, cae al TC del mes del pago (igual que usd).
+const legs = (table, a, sign) => `
+  select o."plantedSeederId" as ps_id, to_char(${a}."invoiceDate", 'YYYY-MM') as m, ${sign} * ${toUsd(a)} as usd,
+    ${sign} * ${amtToUsd(`${a}.rate`, `${a}.currency`, `coalesce(to_date(v.venta_mes, 'YYYY-MM'), ${a}."invoiceDate")`)} as usd_tcv
+  from offers o join ${table} ${a} on ${a}."offerId" = o.id
+  left join venta v on v.ps_id = o."plantedSeederId"
+  where o."deletedAt" is null and o.status = 'A'
+    and ${a}."deletedAt" is null and ${a}.status <> 'C'`;
+
+// Parámetros: $1 = primer mes, $2 = último mes (AAAA-MM).
+export const SQL = `
+  with venta as (${SQL_VENTA}),
+  nr as (
+    select ps_id, m, case when bool_or(usd is null) then null else sum(usd) end as usd,
+      case when bool_or(usd_tcv is null) then null else sum(usd_tcv) end as usd_tcv
+    from (${legs("grower_payments", "gp", 1)} union all ${legs("payments", "p", -1)}) x group by ps_id, m
+  )
+  select ps.id as ps_id, trim(ps."clientName") as client, ps."clientId" as client_id, ps.type as ctype, nullif(trim(ps."seederRole"), '') as role,
+    trim(regexp_replace(ps."seederLastName" || ' ' || ps."seederFirstName", '\\s+', ' ', 'g')) as person,
+    min(nullif(trim(sr.title), '')) as oportunidad,
+    json_object_agg(nr.m, round(nr.usd::numeric, 2)) filter (where nr.m between $1 and $2) as by_month,
+    -- TCV: meses desde el inicio de la ventana en adelante, también los posteriores (un Seeds Hire de 18
+    -- meses firmado en nov-26 termina en 2028 y la serie queda cortada), con el TC del mes de venta
+    -- (usd_tcv). Solo meses positivos, igual que tcvOf con la serie; los meses sin TC no suman.
+    round(coalesce(sum(nr.usd_tcv) filter (where nr.m >= $1 and nr.usd_tcv > 0), 0)::numeric, 2) as tcv
+  from nr join planted_seeders ps on ps.id = nr.ps_id and ps."deletedAt" is null
+  left join staffing_candidates sc on sc.id = ps."staffingCandidateId"
+  left join staffing_requests sr on sr.id = sc."staffingRequestId"
+  group by ps.id
+  having bool_or(nr.m between $1 and $2)`;
 
 // Placements FTE (DIRECT_HIRING): contratación directa con fee único, sin offer ni planted_seeder —
 // por eso no aparecen en SQL ni en SQL_VENTA (ambas parten de planted_seeders). La venta es el paso del
@@ -155,7 +163,7 @@ export function buildPayload(rows, months, prevContracts = [], owners = [], vent
     if (r.role) c.roles.add(r.role);
     if (r.oportunidad) c.oportunidades.add(r.oportunidad);
     months.forEach((m, i) => (c.series[i] = Math.round((c.series[i] + Number(r.by_month[m] ?? 0)) * 100) / 100));
-    c.tcvPost = (c.tcvPost || 0) + Number(r.tcv_post ?? 0);
+    c.tcv = (c.tcv || 0) + Number(r.tcv ?? 0);
     // mes de venta: el más reciente entre los planted seeders que se consolidan en este mismo
     // contrato (mismo cliente + persona + tipo) — una re-contratación años después de un contrato
     // viejo se consolida en la misma fila (mismo cliente/persona/tipo), y lo relevante para "a qué Q
@@ -184,14 +192,13 @@ export function buildPayload(rows, months, prevContracts = [], owners = [], vent
     // en el FTE, el "role" YA es el título de la búsqueda (ver SQL_FTE) — mismo valor.
     if (f.role) { c.roles.add(f.role); c.oportunidades.add(f.role); }
     c.series[mi] = Math.round((c.series[mi] + Number(f.fee_usd)) * 100) / 100;
+    c.tcv = (c.tcv || 0) + Number(f.fee_usd);
     if (!c.ventaMes || f.venta_mes > c.ventaMes) { c.ventaMes = f.venta_mes; c.reemplazo = !!f.es_reemplazo; }
     byKey.set(k, c);
   }
   const contracts = [...byKey.values()]
     .filter((c) => c.series.some((v) => v !== 0))
-    // tcv: lo que suma tcvOf con la serie (meses positivos) + los meses posteriores a la ventana
-    .map(({ roles, oportunidades, tcvPost, ...c }) => ({ ...c,
-      tcv: Math.round((c.series.reduce((a, v) => a + (v > 0 ? v : 0), 0) + (tcvPost || 0)) * 100) / 100, role: [...roles].join(" / ") || null, oportunidad: [...oportunidades].join(" / ") || null, reemplazo: !!c.reemplazo }))
+    .map(({ roles, oportunidades, ...c }) => ({ ...c, tcv: Math.round((c.tcv || 0) * 100) / 100, role: [...roles].join(" / ") || null, oportunidad: [...oportunidades].join(" / ") || null, reemplazo: !!c.reemplazo }))
     .sort((a, b) => a.client.localeCompare(b.client) || a.person.localeCompare(b.person));
   return { row: { quarter: "dataset", months, contracts, uploaded_by: null, created_at: new Date().toISOString() }, sinTc };
 }
