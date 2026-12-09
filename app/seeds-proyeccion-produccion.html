@@ -1061,7 +1061,7 @@ function renderObjetivosOrg(){
 }
 // sección Objetivos · Talent: un objetivo COMPARTIDO por todo el equipo de Talent Acquisition (no uno
 // por persona, no hay cartera individual acá). Dos métricas:
-//  - Ventas nuevas + existentes (TCV), sin contar Seeds Hire (ctype CONTRACTOR) — meta: 75% del
+//  - Ventas nuevas + existentes (TCV), incluye Seeds Hire — meta: 75% del
 //    objetivo de ventas de la empresa (N. existentes + N. logos nuevos). Usa la misma curva de bono
 //    por tramos que "N. ventas existentes" (BONO_CURVES.existing) — mismos números, pedido del equipo.
 //  - Revenue (NRR, Q) — misma meta que la de la empresa (CONS_OBJECTIVES.nrr), sin recorte. Usa la
@@ -1093,11 +1093,11 @@ function renderObjetivosTalent(){
     </div>
   </details>`;
   $('#panel').innerHTML=`<h2><span class="n">3</span>Objetivos · Talent · ${q.label}</h2>
-    <p class="sub">Objetivo compartido por todo el equipo de Talent Acquisition, no uno por persona. Ventas: nuevas + existentes (TCV), sin contar Seeds Hire. Revenue: el mismo objetivo de la empresa.</p>
+    <p class="sub">Objetivo compartido por todo el equipo de Talent Acquisition, no uno por persona. Ventas: nuevas + existentes (TCV), incluye Seeds Hire. Revenue: el mismo objetivo de la empresa.</p>
     <div class="card" style="margin-top:0;padding:26px;text-align:center">
       ${heroBlock}
       <div style="margin-top:18px;text-align:left">
-        ${salesTarget?meterRowDetail('Total Sales $ · On Demand + FTE (sin Hire)',salesTotal,salesTarget,salesDetail):''}
+        ${salesTarget?meterRowDetail('Total Sales $ · On Demand + FTE + Hire',salesTotal,salesTarget,salesDetail):''}
         ${revenueTarget?meterRow('Net Revenue Retention $',companyRevenue,revenueTarget):''}
       </div>
       ${rulesBlock}
@@ -1847,12 +1847,11 @@ function companySalesFor(q){
   return{companySales,companyRevenue,companySalesDetail,companyRevenueDetail};
 }
 // objetivo de Talent: compartido por todo el equipo (no por persona, como el de la empresa). Ventas
-// nuevas + existentes IGUAL que companySalesFor pero sin los contratos Seeds Hire (ctype CONTRACTOR) —
-// Talent no se mide por esas colocaciones. El revenue sí es el total de la empresa, sin filtrar.
+// nuevas + existentes, mismo criterio que companySalesFor — incluye Seeds Hire (Talent también arma
+// esos placements). El revenue es el total de la empresa, sin filtrar.
 function talentSalesFor(q){
-  const noHire=CONTRACTS.filter(c=>c.ctype!=='CONTRACTOR');
-  const s=newSalesSeries(noHire,[{label:q.label,idx:q.idx}])[0]||{existTCV:0,logoTCV:0};
-  const salesDetail=newSalesBreakdown(noHire,[{label:q.label,idx:q.idx}]);
+  const s=newSalesSeries(CONTRACTS,[{label:q.label,idx:q.idx}])[0]||{existTCV:0,logoTCV:0};
+  const salesDetail=newSalesBreakdown(CONTRACTS,[{label:q.label,idx:q.idx}]);
   return{salesTotal:s.existTCV+s.logoTCV,salesDetail,companyRevenue:sumQ(CONTRACTS,q)};
 }
 // detalle: qué cuentas arrancaron a facturar (de verdad) dentro del período completo que muestra el gráfico
