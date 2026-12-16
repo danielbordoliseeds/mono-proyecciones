@@ -2,7 +2,7 @@
 // (sep-2026, ver V2_SPEC.md):
 //  - Net revenue = grower − seeder de offers firmadas, pagos no borrados ni cancelados (misma base que
 //    el header de En Curso en PlantedSeeders). El mes es el invoiceDate.
-//  - Serie (revenue/NRR): meses pasados con el TC de ese mes; meses futuros con el último TC. ARS → ARS-CCL.
+//  - Serie (revenue/NRR): meses pasados con el TC de ese mes; meses futuros con el último TC. ARS → ARS-MEP.
 //  - TCV: todos los meses con el TC del mes de venta, fijo — no se mueve con cada devaluación.
 //  - Moneda sin TC (ej. PYG): ese mes del contrato no se cuenta.
 //  - Quilmes se agrupa en AB InBev; Magnum queda separado. Nombres de cliente sin espacios sobrantes.
@@ -30,7 +30,7 @@ export const SQL_OWNERS = `
 
 const amtToUsd = (amount, currency, dateExpr) => `case ${currency} when 'USD' then ${amount}
   else ${amount} / nullif((select mer.value from monthly_exchange_rates mer
-    where mer.currency = case ${currency} when 'ARS' then 'ARS-CCL' else ${currency} end
+    where mer.currency = case ${currency} when 'ARS' then 'ARS-MEP' else ${currency} end
     order by (to_char(mer."createdAt", 'YYYY-MM') <= to_char(${dateExpr}, 'YYYY-MM')) desc, mer."createdAt" desc
     limit 1), 0) end`;
 const toUsd = (a) => amtToUsd(`${a}.rate`, `${a}.currency`, `${a}."invoiceDate"`);
