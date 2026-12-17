@@ -103,22 +103,28 @@ export const SQL = `
   having bool_or(nr.m between $1 and $2)`;
 
 // Placements FTE (DIRECT_HIRING): contratación directa con fee único, sin offer ni planted_seeder —
-// por eso no aparecen en SQL ni en SQL_VENTA (ambas parten de planted_seeders). La venta es el paso del
-// candidato a estado FTE/H (igual criterio que net_sales_confirmados); el fee lo guarda el propio
-// staffing_candidate (fteFee/fteFeeCurrency). Parámetros: $1 = primer mes, $2 = último mes (AAAA-MM).
+// por eso no aparecen en SQL ni en SQL_VENTA (ambas parten de planted_seeders). Fecha de venta:
+// fte_sales.confirmedAt o, si no hay, el paso del candidato a full_time_employee/hired (igual criterio que
+// net_sales_confirmados). Parámetros: $1 = primer mes, $2 = último mes (AAAA-MM).
+// fteFee cambió de significado: hasta oct-2026 se cargaba el "Fee neto de Seeds" (ya es la venta); desde el
+// modal nuevo (30-10-2026) es el honorario mensual del talento, y la venta es honorario × multiplicador.
+const FTE_FEE = `(sc."fteFee" * case when f.cargado >= '2026-10-30' then sr.multiplier else 1 end)`;
 export const SQL_FTE = `
   select sc.id as sc_id, trim(cl.client) as client, cl.id as client_id,
     trim(regexp_replace(sd."firstName" || ' ' || sd."lastName", '\\s+', ' ', 'g')) as person,
-    trim(sr.title) as role, to_char(f.contratado, 'YYYY-MM') as venta_mes,
+    trim(sr.title) as role, to_char(v.fecha, 'YYYY-MM') as venta_mes,
     (sr."seederToReplace" is not null) as es_reemplazo,
-    round((${amtToUsd('sc."fteFee"', 'sc."fteFeeCurrency"', "f.contratado")})::numeric, 2) as fee_usd
+    round((${amtToUsd(FTE_FEE, 'sc."fteFeeCurrency"', "v.fecha")})::numeric, 2) as fee_usd
   from staffing_candidates sc
   join seeders sd on sd.id = sc."seederId"
   join staffing_requests sr on sr.id = sc."staffingRequestId" and sr.type = 'DIRECT_HIRING'
   join lateral (
-    select min(l."createdAt") filter (where l.status in ('FTE', 'H'))::date as contratado
+    select min(l."createdAt") filter (where l.status in ('full_time_employee', 'hired'))::date as cargado
     from staffing_candidate_status_logs l where l."staffingCandidateId" = sc.id
-  ) f on f.contratado is not null
+  ) f on f.cargado is not null
+  join lateral (
+    select coalesce((select min(fs."confirmedAt") from fte_sales fs where fs."staffingCandidateId" = sc.id)::date, f.cargado) as fecha
+  ) v on true
   left join lateral (
     select cc."clientId" from staffing_request_client_access acc
     join client_contacts cc on cc.id = acc."clientContactId"
@@ -126,7 +132,7 @@ export const SQL_FTE = `
   ) own on true
   left join clients cl on cl.id = own."clientId"
   where sc."deletedAt" is null and sc."fteFee" is not null and cl.id is not null
-    and to_char(f.contratado, 'YYYY-MM') between $1 and $2`;
+    and to_char(v.fecha, 'YYYY-MM') between $1 and $2`;
 
 export function monthRange(from, to) {
   const months = [];
