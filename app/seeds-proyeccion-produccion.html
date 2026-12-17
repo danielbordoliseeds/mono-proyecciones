@@ -97,7 +97,7 @@ input.prob{width:58px;padding:5px 7px;font-size:12px;text-align:right}
 .tabs{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
 .tab{font-size:12.5px;font-weight:600;padding:7px 14px;border-radius:999px;cursor:pointer;background:var(--g100);color:var(--g700)}
 .tab.active{background:var(--ink);color:#fff}
-.proj-grid{display:grid;grid-template-columns:1fr 320px;gap:18px;margin-top:6px}
+.proj-grid{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:18px;margin-top:6px}
 .proj-summary{background:var(--ink);color:#fff;border-radius:var(--r-lg);padding:22px;position:sticky;top:16px;align-self:start}
 .proj-summary h3{font-size:13px;font-weight:700;color:var(--green-bright);text-transform:uppercase;letter-spacing:.5px;margin-bottom:14px}
 .objt{width:100%;border-collapse:collapse;font-size:12px}
@@ -159,10 +159,11 @@ details.howto b{color:var(--ink)}
 .userchip .logout:hover{background:#3a3a38}
 .saved-flag{font-size:11px;color:var(--green);font-weight:600;margin-left:10px}
 /* new business line builder */
-.nb-line{background:var(--g100);border-radius:var(--r-md);padding:14px;margin-bottom:10px;display:grid;grid-template-columns:1.5fr .6fr .9fr .6fr 1fr 1fr 1fr .8fr .8fr auto;gap:9px;align-items:end}
+.nb-scroll{overflow-x:auto;overflow-y:hidden;margin:0 -2px;padding:0 2px}
+.nb-line{background:var(--g100);border-radius:var(--r-md);padding:14px;margin-bottom:10px;display:grid;grid-template-columns:1.5fr .6fr .9fr .6fr 1fr 1fr 1fr .8fr .8fr auto;gap:9px;align-items:end;min-width:960px}
 .nb-line.head{background:transparent;padding:0 14px;margin-bottom:2px}
 .nb-line.head label{font-size:10px;color:var(--g500);font-weight:700;text-transform:uppercase;letter-spacing:.3px}
-@media(max-width:900px){.nb-line{grid-template-columns:1fr 1fr;}.nb-line.head{display:none}.nb-line label.fld{display:block}}
+@media(max-width:900px){.nb-scroll{overflow-x:visible}.nb-line{grid-template-columns:1fr 1fr;min-width:0}.nb-line.head{display:none}.nb-line label.fld{display:block}}
 .nb-del{background:none;border:none;color:var(--red);cursor:pointer;font-size:18px;font-weight:700;padding:8px}
 .opt-flag{font-size:9.5px;color:var(--green);font-weight:700;background:var(--green-light);padding:1px 6px;border-radius:999px;margin-left:5px}
 .cons-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:8px}
@@ -1464,11 +1465,13 @@ function showSub(which){
   }
   else if(which==='new'){
     let h=`<p class="muted" style="margin-bottom:6px">Proyectá nuevos contratos. Elegí una cuenta existente o creá una nueva. Área y rol son <b>opcionales</b>. El <b>inicio</b> define cuánto del contrato cae dentro del trimestre (medio mes cuenta como 0,5); el TCV total no cambia.</p>
-      <div class="nb-line head"><label>Cuenta</label><label>Contratos</label><label>Ticket/mes</label><label>Dur. (m)</label><label>Inicio</label><label>Área (opc.)</label><label>Rol (opc.)</label><label>TCV total</label><label>Aporta Q</label><label></label></div>
-      <div id="nb-list"></div>
-      <div class="nb-line nb-total" style="font-weight:700;border-top:2px solid var(--ink)">
-        <div>TOTAL</div><div class="num" id="nb-total-qty">0</div><div></div><div></div><div></div><div></div><div></div>
-        <div class="num" id="nb-total-tcv">$0</div><div class="num" id="nb-total-q">$0</div><div></div>
+      <div class="nb-scroll">
+        <div class="nb-line head"><label>Cuenta</label><label>Contratos</label><label>Ticket/mes</label><label>Dur. (m)</label><label>Inicio</label><label>Área (opc.)</label><label>Rol (opc.)</label><label>TCV total</label><label>Aporta Q</label><label></label></div>
+        <div id="nb-list"></div>
+        <div class="nb-line nb-total" style="font-weight:700;border-top:2px solid var(--ink)">
+          <div>TOTAL</div><div class="num" id="nb-total-qty">0</div><div></div><div></div><div></div><div></div><div></div>
+          <div class="num" id="nb-total-tcv">$0</div><div class="num" id="nb-total-q">$0</div><div></div>
+        </div>
       </div>
       <button class="btn ghost sm" id="nb-add" style="margin-top:6px">+ Agregar línea</button>`;
     L.innerHTML=h;renderNbLines();
